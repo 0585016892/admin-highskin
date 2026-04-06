@@ -1,108 +1,180 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { 
-  Table, Tag, Button, Modal, Select, message, Divider, 
-  Card, Typography, Space, Form, Tooltip 
+import React, { useEffect, useState } from "react";
+import {
+  Table,
+  Tag,
+  Button,
+  Modal,
+  Select,
+  message,
+  Divider,
+  Card,
+  Typography,
+  Space,
+  Form,
+  Tooltip,
 } from "antd";
-import { 
-  Wallet, Printer, CheckCircle2, 
-  Clock, CreditCard, Banknote, FileText, Smartphone 
+
+import {
+  Wallet,
+  Printer,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Banknote,
+  FileText,
 } from "lucide-react";
+
 import dayjs from "dayjs";
 import invoicesApi from "../api/invoicesApi";
+import { getSettingsAPI } from "../api/settingsApi";
 import Pusher from "pusher-js";
 
 const { Option } = Select;
 const { Title, Text } = Typography;
 
-// 1. Khởi tạo Pusher bên ngoài để dùng chung, tránh tạo nhiều kết nối gây tốn tài nguyên
 const pusherClient = new Pusher("c258d7dc53d4386b3659", {
   cluster: "ap1",
-  forceTLS: true
+  forceTLS: true,
 });
 
-const MY_BANK = {
-  BANK_ID: "MB",
-  ACCOUNT_NO: "200318076666",
-  TEMPLATE: "compact",
-};
-
 export default function Invoices() {
+
   const [data, setData] = useState([]);
+  const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(false);
+
   const [paying, setPaying] = useState(null);
-  const [showQR, setShowQR] = useState(false);
   const [method, setMethod] = useState("cash");
+  const [showQR, setShowQR] = useState(false);
+
+  const [discountPercent, setDiscountPercent] = useState(0);
+
   const [printing, setPrinting] = useState(false);
   const [printDetail, setPrintDetail] = useState(null);
 
+  const MY_BANK = {
+    BANK_ID: "MB",
+    ACCOUNT_NO: settings?.bank_account_number,
+    TEMPLATE: "compact",
+  };
+
+  // LOAD DATA
   const loadData = async () => {
     try {
       setLoading(true);
-      const res = await invoicesApi.getAll();
-      setData(Array.isArray(res.data) ? res.data : []);
+
+      const resInvoices = await invoicesApi.getAll();
+      const resSettings = await getSettingsAPI();
+
+      setData(Array.isArray(resInvoices.data) ? resInvoices.data : []);
+      setSettings(resSettings.data || {});
+
     } catch (err) {
-      message.error("Không tải được hoá đơn");
+      message.error("Không tải được dữ liệu");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { loadData(); }, []);
-
-  // 2. Logic lắng nghe Pusher - Chống Spam & Rác bộ nhớ
   useEffect(() => {
-    if (!paying) return; // Nếu không ở trong modal thanh toán thì không lắng nghe
+    loadData();
+  }, []);
+
+  // TÍNH TIỀN SAU GIẢM
+  const calculateFinalAmount = () => {
+    if (!paying) return 0;
+
+    let amount = paying.total_amount;
+
+    if (discountPercent > 0) {
+      amount = amount - amount * (discountPercent / 100);
+    }
+
+    if (amount < 0) amount = 0;
+
+    return Math.round(amount);
+  };
+
+  const finalAmount = calculateFinalAmount();
+
+  // QR CODE
+  const getQrCodeUrl = () => {
+    if (!paying) return "";
+
+    const description = `THANH TOAN HOA DON INV${paying.id}`;
+
+    return `https://img.vietqr.io/image/${MY_BANK.BANK_ID}-${MY_BANK.ACCOUNT_NO}-${MY_BANK.TEMPLATE}.png?amount=${finalAmount}&addInfo=${encodeURIComponent(
+      description
+    )}`;
+  };
+
+  // PUSHER LISTENER
+  useEffect(() => {
+    if (!paying) return;
 
     const channel = pusherClient.subscribe("payment-channel");
 
     const onPaymentConfirmed = (eventData) => {
-      // Dùng == để so sánh linh hoạt String và Number
       if (eventData.invoiceId == paying.id) {
+
         message.success({
-          content: `Ting ting! Đã nhận thanh toán cho hóa đơn #INV-${paying.id}`,
-          duration: 4,
+          content: `Đã nhận thanh toán cho hóa đơn #INV-${paying.id}`,
           icon: <CheckCircle2 color="#52c41a" />,
-          key: 'payment-msg' // Key cố định để chống hiện nhiều message trùng lặp
+          duration: 4,
         });
-        
-        // Đóng modal và refresh data
-        setPaying(null);
-        setShowQR(false);
+
+        resetPayment();
         loadData();
       }
     };
 
     channel.bind("payment-confirmed", onPaymentConfirmed);
 
-    // Cleanup function: Tự động dọn dẹp listener khi đóng modal hoặc chuyển trang
     return () => {
       channel.unbind("payment-confirmed", onPaymentConfirmed);
       pusherClient.unsubscribe("payment-channel");
     };
-  }, [paying]); // Chỉ đăng ký lại khi 'paying' (ID hóa đơn đang mở) thay đổi
 
-  const getQrCodeUrl = (amount, invoiceId) => {
-    const description = `THANH TOAN HOA DON INV${invoiceId}`;
-    return `https://img.vietqr.io/image/${MY_BANK.BANK_ID}-${MY_BANK.ACCOUNT_NO}-${MY_BANK.TEMPLATE}.png?amount=${amount}&addInfo=${encodeURIComponent(description)}`;
+  }, [paying]);
+
+  // RESET MODAL
+  const resetPayment = () => {
+    setPaying(null);
+    setMethod("cash");
+    setShowQR(false);
+    setDiscountPercent(0);
   };
 
+  // PAY INVOICE
   const handlePay = async () => {
+
     try {
-      await invoicesApi.pay(paying.id, { payment_method: method });
+
+      await invoicesApi.pay(paying.id, {
+        payment_method: method,
+        discount_percent: discountPercent,
+        final_amount: finalAmount,
+      });
+
       message.success("Thanh toán thành công");
-      setPaying(null);
-      setShowQR(false);
+
+      resetPayment();
       loadData();
+
     } catch (err) {
       message.error("Thanh toán thất bại");
     }
   };
 
+  // OPEN PRINT
   const openPrint = async (record) => {
     try {
+
       const res = await invoicesApi.getDetail(record.id);
+
       setPrintDetail(res.data);
       setPrinting(true);
+
     } catch (err) {
       message.error("Không tải được chi tiết");
     }
@@ -112,26 +184,38 @@ export default function Invoices() {
     {
       title: "Mã HĐ",
       dataIndex: "id",
-      render: (id) => <Text strong style={{ color: '#eb2f96' }}>#INV-{id}</Text>
+      render: (id) => (
+        <Text strong style={{ color: "#eb2f96" }}>
+          #INV-{id}
+        </Text>
+      ),
     },
     {
       title: "Khách hàng",
       dataIndex: "customer_name",
-      render: (name) => <Space><FileText size={16} color="#bfbfbf" /><Text strong>{name}</Text></Space>
+      render: (name) => (
+        <Space>
+          <FileText size={16} color="#bfbfbf" />
+          <Text strong>{name}</Text>
+        </Space>
+      ),
     },
     {
       title: "Tổng tiền",
       dataIndex: "total_amount",
-      render: (v) => <Text strong style={{ color: '#52c41a' }}>{Number(v).toLocaleString()} đ</Text>,
+      render: (v) => (
+        <Text strong style={{ color: "#52c41a" }}>
+          {Number(v).toLocaleString()} đ
+        </Text>
+      ),
     },
     {
       title: "Trạng thái",
       dataIndex: "payment_status",
       render: (s) => (
-        <Tag 
-          icon={s === "paid" ? <CheckCircle2 size={12} /> : <Clock size={12} />} 
+        <Tag
           color={s === "paid" ? "green" : "orange"}
-          style={{ borderRadius: '6px' }}
+          icon={s === "paid" ? <CheckCircle2 size={12} /> : <Clock size={12} />}
         >
           {s === "paid" ? "Đã trả" : "Chờ thu"}
         </Tag>
@@ -139,22 +223,19 @@ export default function Invoices() {
     },
     {
       title: "Thao tác",
-      align: 'right',
+      align: "right",
       render: (_, r) => (
         <Space>
           {r.payment_status === "unpaid" && (
-            <Button 
-              type="primary" 
-              icon={<Wallet size={16} />} 
-              onClick={() => {
-                setPaying(r);
-                setMethod("cash");
-                setShowQR(false);
-              }}
+            <Button
+              type="primary"
+              icon={<Wallet size={16} />}
+              onClick={() => setPaying(r)}
             >
               Thu tiền
             </Button>
           )}
+
           <Tooltip title="Xem & In">
             <Button icon={<Printer size={18} />} onClick={() => openPrint(r)} />
           </Tooltip>
@@ -164,13 +245,12 @@ export default function Invoices() {
   ];
 
   return (
-    <div style={{ animation: 'fadeIn 0.5s ease' }}>
-      <div style={{ marginBottom: 24 }}>
-        <Title level={3}>Quản lý Hóa đơn</Title>
-        <Text type="secondary">Theo dõi nguồn thu và lịch sử giao dịch tại cửa hàng</Text>
-      </div>
+    <div>
 
-      <Card bordered={false} style={{ borderRadius: '16px', boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
+      <Title level={3}>Quản lý Hóa đơn</Title>
+
+      <Card>
+
         <Table
           rowKey="id"
           columns={columns}
@@ -178,120 +258,145 @@ export default function Invoices() {
           loading={loading}
           pagination={{ pageSize: 8 }}
         />
+
       </Card>
 
-      {/* MODAL THANH TOÁN */}
+      {/* PAYMENT MODAL */}
+
       <Modal
         open={!!paying}
-        title={<Space><Wallet color="#eb2f96" /> <Text strong>Thanh toán hóa đơn #INV-{paying?.id}</Text></Space>}
-        onCancel={() => { setPaying(null); setShowQR(false); }}
+        title={`Thanh toán hóa đơn #INV-${paying?.id}`}
+        onCancel={resetPayment}
         onOk={handlePay}
-        okText="Xác nhận đã thu tiền"
-        cancelText="Bỏ qua"
-        width={showQR ? 500 : 400}
+        okText="Xác nhận thu tiền"
+        cancelText="Hủy"
         centered
-        destroyOnClose // Chống spam: reset hoàn toàn modal khi đóng
       >
-        <div style={{ textAlign: 'center', padding: '10px 0' }}>
-          <Text type="secondary">Số tiền cần thu:</Text>
-          <Title level={2} style={{ margin: '4px 0', color: '#52c41a' }}>
+
+        <div style={{ textAlign: "center" }}>
+
+          <Text>Tổng tiền</Text>
+
+          <Title level={2}>
             {Number(paying?.total_amount).toLocaleString()} đ
           </Title>
+
         </div>
 
         <Form layout="vertical">
-          <Form.Item label="Phương thức thanh toán:">
-            <Select 
-              value={method} 
-              size="large"
+
+          <Form.Item label="Giảm giá (%)">
+
+            <Select
+              value={discountPercent}
+              onChange={setDiscountPercent}
+            >
+              <Option value={0}>Không giảm</Option>
+              <Option value={5}>5%</Option>
+              <Option value={10}>10%</Option>
+              <Option value={15}>15%</Option>
+              <Option value={20}>20%</Option>
+            </Select>
+
+          </Form.Item>
+
+          <Form.Item label="Phương thức thanh toán">
+
+            <Select
+              value={method}
               onChange={(v) => {
                 setMethod(v);
-                setShowQR(v === 'banking');
-              }} 
+                setShowQR(v === "banking");
+              }}
             >
-              <Option value="cash"><Space><Banknote size={16}/> Tiền mặt</Space></Option>
-              <Option value="banking"><Space><CreditCard size={16}/> Chuyển khoản (VietQR)</Space></Option>
-              <Option value="momo"><Space><Smartphone size={16}/> Ví MoMo</Space></Option>
+              <Option value="cash">
+                <Space><Banknote size={16}/>Tiền mặt</Space>
+              </Option>
+
+              <Option value="banking">
+                <Space><CreditCard size={16}/>Chuyển khoản</Space>
+              </Option>
+
             </Select>
+
           </Form.Item>
+
         </Form>
 
-        {showQR && paying && (
-          <div style={{ 
-            marginTop: 15, padding: '20px', background: '#f8f9ff', 
-            borderRadius: '12px', border: '1px solid #e6f7ff', textAlign: 'center' 
-          }}>
-            <Text strong style={{ color: '#1890ff', display: 'block', marginBottom: 12 }}>QUÉT MÃ ĐỂ CHUYỂN KHOẢN</Text>
-            <img 
-              src={getQrCodeUrl(paying.total_amount, paying.id)} 
-              alt="QR Code"
-              style={{ width: '220px', height: '220px', borderRadius: '8px', border: '5px solid #fff', boxShadow: '0 4px 10px rgba(0,0,0,0.05)' }}
+        <Divider />
+
+        <div style={{ textAlign: "center" }}>
+
+          {discountPercent > 0 && (
+            <Text delete>
+              {Number(paying?.total_amount).toLocaleString()} đ
+            </Text>
+          )}
+
+          <Title level={2} style={{ color: "#52c41a" }}>
+            {Number(finalAmount).toLocaleString()} đ
+          </Title>
+
+        </div>
+
+        {showQR && (
+          <div style={{ textAlign: "center", marginTop: 20 }}>
+            <img
+              src={getQrCodeUrl()}
+              alt="QR"
+              style={{ width: 220 }}
             />
-            <div style={{ marginTop: 12 }}>
-              <Text type="secondary" style={{ fontSize: '11px' }}>Hệ thống tự động xác nhận sau khi nhận tiền</Text>
-            </div>
           </div>
         )}
+
       </Modal>
 
-      {/* MODAL IN HÓA ĐƠN */}
+      {/* PRINT MODAL */}
+
       <Modal
         open={printing}
-        width={450}
-        title="Biên lai dịch vụ"
+        width={420}
         onCancel={() => setPrinting(false)}
         footer={[
-          <Button key="close" onClick={() => setPrinting(false)}>Đóng</Button>,
-          <Button key="print" type="primary" icon={<Printer size={16} />} onClick={() => window.print()}>In ngay</Button>,
+          <Button onClick={() => setPrinting(false)}>Đóng</Button>,
+          <Button type="primary" icon={<Printer size={16} />} onClick={() => window.print()}>
+            In
+          </Button>
         ]}
       >
+
         {printDetail && (
-          <div id="invoice-print" style={{ padding: '10px', color: '#000' }}>
-            <div style={{ textAlign: "center", marginBottom: 15 }}>
-              <Title level={4} style={{ margin: 0 }}>HIGHSKIN SPA</Title>
-              <Text style={{ fontSize: '11px' }}>MB Bank: 200318076666</Text>
+
+          <div id="invoice-print">
+
+            <Title level={4} style={{ textAlign: "center" }}>
+              HIGHSKIN SPA
+            </Title>
+
+            <Divider />
+
+            {printDetail.items?.map((i) => (
+              <div key={i.id} style={{ display: "flex", justifyContent: "space-between" }}>
+                <Text>{i.service_name} x{i.quantity}</Text>
+                <Text>{Number(i.total).toLocaleString()}</Text>
+              </div>
+            ))}
+
+            <Divider />
+
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <Text strong>Tổng cộng</Text>
+              <Title level={4}>
+                {Number(printDetail.total_amount).toLocaleString()} đ
+              </Title>
             </div>
-            <Divider style={{ margin: '10px 0' }} dashed />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-              <Text>Khách: <b>{printDetail.customer_name}</b></Text>
-              <Text>HĐ: <b>#INV-{printDetail.id}</b></Text>
-            </div>
-            <table style={{ width: '100%', marginTop: 15, fontSize: '12px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid #eee' }}>
-                  <th style={{ textAlign: 'left', paddingBottom: 5 }}>Dịch vụ</th>
-                  <th style={{ textAlign: 'right', paddingBottom: 5 }}>Tiền</th>
-                </tr>
-              </thead>
-              <tbody>
-                {printDetail.items?.map(item => (
-                  <tr key={item.id}>
-                    <td style={{ paddingTop: 5 }}>{item.service_name} x{item.quantity}</td>
-                    <td style={{ textAlign: 'right', paddingTop: 5 }}>{Number(item.total).toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Divider style={{ margin: '15px 0' }} dashed />
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Text strong>TỔNG CỘNG:</Text>
-              <Title level={4} style={{ margin: 0 }}>{Number(printDetail.total_amount).toLocaleString()} đ</Title>
-            </div>
-            <div style={{ textAlign: 'center', marginTop: 20 }}>
-              <Text italic style={{ fontSize: '11px' }}>Cảm ơn quý khách đã tin tưởng!</Text>
-            </div>
+
           </div>
+
         )}
+
       </Modal>
 
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          #invoice-print, #invoice-print * { visibility: visible; }
-          #invoice-print { position: absolute; left: 0; top: 0; width: 100%; }
-        }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-      `}</style>
     </div>
   );
 }

@@ -133,17 +133,21 @@ export default function Appointments() {
     setEditing(record);
     setAssignOpen(true);
     assignForm.setFieldsValue({ staff_id: record.staff_id || undefined });
+    if (!record.staff_id) {
+      message.error("Vui lòng gán nhân viên trước khi hoàn thành");
+      return;
+}
   };
 
   const handleQuickAssign = async () => {
     try {
       const { staff_id } = await assignForm.validateFields();
       await appointmentsApi.assignStaff(editing.id, staff_id);
-      message.success("Đã phân công nhân viên thực hiện");
+      message.success("Đã phân công kỹ thuật viên thành công");
       setAssignOpen(false);
       fetchData();
     } catch (err) {
-      message.error("Không thể phân công");
+      message.error("Kĩ thuật viên này đã có lịch vào khung giờ này, vui lòng chọn nhân viên khác");
     }
   };
 
