@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Table, Tag, Button, Modal, Select, message, Divider, Card,
-  Typography, Space, Form, Tooltip, Row, Col, Statistic, Badge
+  Typography, Space, Form, Tooltip, Row, Col, Statistic, Badge,InputNumber
 } from "antd";
 import {
   Wallet, Printer, CheckCircle2, Clock, CreditCard,
@@ -10,7 +10,7 @@ import {
 import invoicesApi from "../api/invoicesApi";
 import { getSettingsAPI } from "../api/settingsApi";
 import Pusher from "pusher-js";
-
+import { getProducts } from "../api/productApi";
 const { Option } = Select;
 const { Title, Text, Paragraph } = Typography;
 
@@ -29,6 +29,8 @@ export default function Invoices() {
   const [method, setMethod] = useState("cash");
   const [showQR, setShowQR] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [products, setProducts] = useState([]);
+const [selectedItems, setSelectedItems] = useState([]);
   const [printDetail, setPrintDetail] = useState(null);
 
   const MY_BANK = {
@@ -50,51 +52,96 @@ export default function Invoices() {
       setLoading(false);
     }
   };
+const loadProducts = async () => {
+  try {
+    const res = await getProducts({ page: 1, limit: 100 });
 
-  useEffect(() => { loadData(); }, []);
+    setProducts(
+      (res.data.data || []).map(p => ({
+        ...p,
+        type: p.category === "service" ? "service" : "product"
+      }))
+    );
+  } catch {
+    message.error("Không tải được dịch vụ");
+  }
+};
+useEffect(() => {
+  loadData();
+  loadProducts();
+}, []);
+console.log("selectedItems:", selectedItems);
 
-  const calculateAmounts = () => {
-    if (!paying) return { original: 0, discountAmount: 0, vatAmount: 0, final: 0 };
-    const original = paying.total_amount;
-    const discountAmount = discountPercent > 0 ? original * (discountPercent / 100) : 0;
-    const afterDiscount = original - discountAmount;
-    const vatAmount = vatPercent > 0 ? afterDiscount * (vatPercent / 100) : 0;
-    const final = afterDiscount + vatAmount;
-    return { original, discountAmount, vatAmount, final: Math.round(final) };
+const amounts = React.useMemo(() => {
+  const original = selectedItems.reduce(
+    (sum, i) => sum + Number(i.total || 0),
+    0
+  );
+
+  const discountAmount =
+    discountPercent > 0 ? original * (discountPercent / 100) : 0;
+
+  const afterDiscount = original - discountAmount;
+
+  const vatAmount =
+    vatPercent > 0 ? afterDiscount * (vatPercent / 100) : 0;
+
+  const final = afterDiscount + vatAmount;
+
+  return {
+    original,
+    discountAmount,
+    vatAmount,
+    final: Math.round(final),
   };
+}, [selectedItems, discountPercent, vatPercent]);
 
-  const amounts = calculateAmounts();
+ const getQrCodeUrl = () => {
+  if (!paying || !settings?.bank_account_number) return "";
 
-  const getQrCodeUrl = () => {
-    if (!paying) return "";
-    const description = `THANH TOAN HOA DON INV${paying.id}`;
-    return `https://img.vietqr.io/image/${MY_BANK.BANK_ID}-${MY_BANK.ACCOUNT_NO}-${MY_BANK.TEMPLATE}.png?amount=${amounts.final}&addInfo=${encodeURIComponent(description)}`;
-  };
+  const description = `THANH TOAN HOA DON INV${paying.id}`;
 
-  const resetPayment = () => {
-    setPaying(null);
-    setMethod("cash");
-    setShowQR(false);
-    setDiscountPercent(0);
-    setVatPercent(8);
-  };
+  return `https://img.vietqr.io/image/MB-${settings.bank_account_number}-compact.png?amount=${amounts.final}&addInfo=${encodeURIComponent(description)}`;
+};
 
-  const handlePay = async () => {
-    try {
-      await invoicesApi.pay(paying.id, {
-        payment_method: method,
-        discount_percent: discountPercent,
-        vat_percent: vatPercent,
-        vat_amount: amounts.vatAmount,
-        final_amount: amounts.final,
-      });
-      message.success("Thanh toán thành công");
-      resetPayment();
-      loadData();
-    } catch (err) {
-      message.error("Thanh toán thất bại");
-    }
-  };
+ const resetPayment = () => {
+  setPaying(null);
+  setMethod("cash");
+  setShowQR(false);
+  setDiscountPercent(0);
+  setVatPercent(8);
+  setSelectedItems([]);   // 🔥 QUAN TRỌNG
+};
+
+const handlePay = async () => {
+  if (!selectedItems.length) {
+    return message.warning("Chưa có dịch vụ nào được chọn");
+  }
+
+  try {
+    await invoicesApi.pay(paying.id, {
+      payment_method: method,
+      discount_percent: discountPercent,
+      vat_percent: vatPercent,
+      vat_amount: amounts.vatAmount,
+      final_amount: amounts.final,
+      items: selectedItems.map(i => ({
+  product_id: i.product_id || null,
+  service_id: i.service_id || null,
+  service_name: i.service_name || null,
+  quantity: i.quantity,
+  price: i.price,
+  total: i.total
+}))
+    });
+
+    message.success("Thanh toán thành công");
+    resetPayment();
+    loadData();
+  } catch (err) {
+    message.error("Thanh toán thất bại");
+  }
+};
 
   const openPrint = async (record) => {
     try {
@@ -105,6 +152,7 @@ export default function Invoices() {
       message.error("Không tải được chi tiết");
     }
   };
+console.log("selectedItems:::",selectedItems);
 
   const columns = [
     {
@@ -160,7 +208,30 @@ export default function Invoices() {
               type="primary"
               shape="round"
               icon={<Wallet size={16} />}
-              onClick={() => setPaying(r)}
+              onClick={async () => {
+  try {
+    const res = await invoicesApi.getDetail(r.id);
+    console.log("res:::",res);
+    
+    setSelectedItems(
+      (res.data.items || []).map(i => ({
+        product_id: i.product_id,
+        service_name: i.service_name,
+        service_id: i.service_id,
+        price: Number(i.price),
+        quantity: i.quantity,
+        total: Number(i.total)
+      }))
+    );
+
+    setDiscountPercent(res.data.discount_percent || 0);
+    setVatPercent(res.data.vat_percent ?? 8);
+
+    setPaying(r);
+  } catch {
+    message.error("Không tải được chi tiết hóa đơn");
+  }
+}}
               style={{ background: '#52c41a', borderColor: '#52c41a' }}
             >
               Thu tiền
@@ -180,6 +251,7 @@ export default function Invoices() {
       ),
     },
   ];
+console.log("printDetail:::",printDetail);
 
   return (
     <div style={{ padding: '24px', background: '#f0f2f5', minHeight: '100vh' }}>
@@ -248,7 +320,113 @@ export default function Invoices() {
                     </Form.Item>
                   </Col>
                 </Row>
+<Form.Item label="Thêm dịch vụ">
+  <Select
+    showSearch
+    placeholder="Chọn dịch vụ"
+onChange={(value) => {
+  const product = products.find(p => p.id === value);
+  if (!product) return;
 
+  const isService = product.type === "service";
+  console.log(isService);
+  
+  setSelectedItems(prev => {
+    const exist = prev.find(i =>
+      isService ? i.service_id === product.id : i.product_id === product.id
+    );
+
+    if (exist) {
+      return prev.map(i => {
+        if (isService ? i.service_id === product.id : i.product_id === product.id) {
+          return {
+            ...i,
+            quantity: i.quantity + 1,
+            total: (i.quantity + 1) * i.price
+          };
+        }
+        return i;
+      });
+    }
+
+    return [
+      ...prev,
+      {
+        product_id: isService ? null : product.id,
+        service_id: isService ? product.id : null,
+        service_name: product.name,
+        price: Number(product.price),
+        quantity: 1,
+        total: Number(product.price)
+      }
+    ];
+  });
+}}
+  >
+    {products.map(p => (
+      <Option key={p.id} value={p.id}>
+        {p.name} - {Number(p.price).toLocaleString()}đ
+      </Option>
+    ))}
+  </Select>
+</Form.Item>
+{selectedItems.map((item, index) => (
+  <div
+    key={item.product_id}
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+      background: '#fafafa',
+      padding: '8px',
+      borderRadius: '6px'
+    }}
+  >
+    <div style={{ flex: 1 }}>
+      <Text strong>{item.service_name}</Text>
+      <div style={{ fontSize: 12, color: '#999' }}>
+        {Number(item.price).toLocaleString()}đ
+      </div>
+    </div>
+
+    <InputNumber
+      min={1}
+      value={item.quantity}
+    onChange={(qty) => {
+  if (!qty || qty <= 0) return;
+
+  setSelectedItems(prev =>
+    prev.map((i, idx) =>
+      idx === index
+        ? {
+            ...i,
+            quantity: qty,
+            total: qty * i.price
+          }
+        : i
+    )
+  );
+}}
+    />
+
+    <Text strong style={{ width: 100, textAlign: 'right' }}>
+      {Number(item.total).toLocaleString()}đ
+    </Text>
+
+    <Button
+      danger
+      type="text"
+      onClick={() => {
+        setSelectedItems(prev =>
+          prev.filter(i => i.product_id !== item.product_id)
+        );
+      }}
+    >
+      X
+    </Button>
+  </div>
+))}
                 <Form.Item label="Phương thức thanh toán">
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div 

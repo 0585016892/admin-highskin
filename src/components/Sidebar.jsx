@@ -53,6 +53,12 @@ export default function Sidebar({ collapsed, setCollapsed }) {
       label: <Link to="/services">Dịch vụ</Link>,
       roles: ["admin"],
     },
+     {
+      key: "/products",
+      icon: <Sparkles size={20} color="#eb2f96" strokeWidth={2.5} />,
+      label: <Link to="/products">Sản phẩm</Link>,
+      roles: ["admin"],
+    },
     {
       key: "/appointments",
       icon: <CalendarDays size={20} color="#eb2f96" strokeWidth={2.5} />,

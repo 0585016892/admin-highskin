@@ -12,6 +12,7 @@ import Profile from "../pages/Profile";
 import RoleRoute from "./RoleRoute";
 import Settings from "../pages/Settings";
 import MembershipManager from "../pages/MembershipManager";
+import ProductAdmin from "../pages/Product";
 
 export default function AppRoutes() {
   return (
@@ -35,7 +36,14 @@ export default function AppRoutes() {
           </RoleRoute>
         }
       />
-
+      <Route
+        path="products"
+        element={
+          <RoleRoute allow={["admin", "staff"]}>
+            <ProductAdmin />
+          </RoleRoute>
+        }
+      />
       <Route path="services" element={<Services />} />
       <Route path="appointments" element={<Appointments />} />
       <Route path="invoices" element={<Invoices />} />
