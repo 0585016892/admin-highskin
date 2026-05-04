@@ -56,7 +56,7 @@ export default function Dashboard() {
   }));
 
   return (
-    <div style={{ padding: '4px' }}>
+    <div style={{ padding: '20px' }}>
       <div style={{ marginBottom: 24 }}>
         <Title level={3} style={{ margin: 0 }}>Chào mừng trở lại! ✨</Title>
         <Text type="secondary">Dưới đây là tình hình hoạt động của HighSkin Spa hôm nay.</Text>

@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Layout, Dropdown, Avatar, Space, Badge, Button, Typography, Input, Tag, List, Spin, message } from "antd";
-import { User, LogOut, Bell, Settings, ChevronDown, Search, Sparkles, Command } from "lucide-react";
+import { Layout, Dropdown, Avatar, Space, Badge, Button, Typography, Input, Tag, List, Spin, message, Tooltip } from "antd";
+import { User, LogOut, Bell, Settings, ChevronDown, Search, Sparkles, Command, Sun, Moon } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import dashboardApi from "../api/dashboardApi";
 import SearchResultModal from "./SearchResultModal";
-import { Link } from "react-router-dom"; // Đảm bảo đã import Link
+import { Link } from "react-router-dom";
+
 const { Header } = Layout;
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 export default function AppHeader() {
   const { user, logout } = useAuth();
@@ -18,9 +19,8 @@ export default function AppHeader() {
   const [modalData, setModalData] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const searchRef = useRef(null);
-console.log(user);
 
-  /* ================= SEARCH LOGIC ================= */
+  /* ================= SEARCH LOGIC (Debounced) ================= */
   useEffect(() => {
     if (!keyword.trim()) {
       setResults([]);
@@ -40,6 +40,7 @@ console.log(user);
     return () => clearTimeout(timer);
   }, [keyword]);
 
+  // Click outside to close search results
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (searchRef.current && !searchRef.current.contains(e.target)) {
@@ -68,134 +69,104 @@ console.log(user);
     }
   };
 
-const menu = {
-  onClick: ({ key }) => {
-    // Chỉ xử lý logout bằng code, các key khác đã có <Link> lo
-    if (key === "logout") logout();
-  },
-  items: [
+  const menuItems = [
     { 
       key: "profile", 
-      icon: <User size={14} />, 
-      label: <Link to="/profile">Hồ sơ cá nhân</Link> // Thêm thẻ Link vào đây
+      icon: <User size={16} />, 
+      label: <Link to="/profile" style={{ fontSize: '14px', padding: '4px 0' }}>Hồ sơ cá nhân</Link> 
     },
     { 
       key: "settings", 
-      icon: <Settings size={14} />, 
-      label: <Link to="/settings">Cài đặt tài khoản</Link> // Thêm thẻ Link vào đây
+      icon: <Settings size={16} />, 
+      label: <Link to="/settings" style={{ fontSize: '14px', padding: '4px 0' }}>Cài đặt hệ thống</Link> 
     },
     { type: "divider" },
     { 
       key: "logout", 
-      icon: <LogOut size={14} />, 
-      label: "Đăng xuất", 
-      danger: true 
+      icon: <LogOut size={16} />, 
+      label: <span style={{ fontSize: '14px' }}>Đăng xuất</span>, 
+      danger: true,
+      onClick: logout
     },
-  ],
-};
+  ];
 
   return (
     <>
       <Header
         style={{
-          background: "rgba(255, 255, 255, 0.8)",
-          backdropFilter: "blur(10px)",
-          padding: "0 32px",
+          background: "rgba(255, 255, 255, 0.7)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          WebkitBackdropFilter: "blur(20px) saturate(180%)",
+          padding: "0 24px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          height: 72,
+          height: 70,
           position: "sticky",
           top: 0,
-          zIndex: 1000,
-          borderBottom: "1px solid rgba(235, 47, 150, 0.1)",
-          boxShadow: "0 2px 10px rgba(0,0,0,0.02)"
+          zIndex: 999,
+          borderBottom: "1px solid rgba(0, 0, 0, 0.06)",
         }}
       >
-        {/* LEFT: BRANDING */}
-        <Space size={12}>
-          <div style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
-            background: "linear-gradient(135deg, #eb2f96 0%, #722ed1 100%)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 4px 12px rgba(235, 47, 150, 0.3)"
-          }}>
-            <Sparkles size={22} color="#fff" fill="#fff" />
-          </div>
-          <div style={{ lineHeight: 1 }}>
-            <Title level={4} style={{ margin: 0, letterSpacing: '1px' }}>
-              HIGHSKIN <Text style={{ color: "#eb2f96", fontWeight: 300 }}>SPA</Text>
-            </Title>
-            <Text style={{ fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: '2px' }}>Management Tool</Text>
-          </div>
-        </Space>
+        {/* LEFT: MINIMAL BRANDING / GREETING */}
+        <div style={{ width: 200 }}>
+          <Space direction="vertical" size={0}>
+            <Text strong style={{ fontSize: 16, display: 'block' }}>
+              Xin chào!, {user?.full_name?.split(' ').pop()}! 👋
+            </Text>
+          </Space>
+        </div>
 
-        {/* CENTER: SEARCH BAR (REDESIGNED) */}
-        <div ref={searchRef} style={{ position: "relative", width: 450 }}>
+        {/* CENTER: COMMAND SEARCH BAR */}
+        <div ref={searchRef} style={{ position: "relative", flex: 1, maxWidth: 500 }}>
           <Input
-            placeholder="Tìm kiếm nhanh (Ctrl + K)..."
-            prefix={<Search size={18} color="#eb2f96" style={{ marginRight: 8 }} />}
-            suffix={<Tag style={{ borderRadius: 4, margin: 0, fontSize: 10, background: '#f5f5f5' }}>⌘ K</Tag>}
+            placeholder="Tìm khách hàng, dịch vụ hoặc hóa đơn..."
+            prefix={<Search size={18} color="#eb2f96" />}
+            suffix={
+              <Space>
+                {loading && <Spin size="small" />}
+                <kbd className="search-kbd">⌘ K</kbd>
+              </Space>
+            }
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            style={{
-              height: 42,
-              borderRadius: 20,
-              border: "1px solid #f0f0f0",
-              background: "#f8f9fa",
-              paddingLeft: 15,
-            }}
-            className="header-search-input"
+            className="modern-header-search"
           />
 
           {keyword && (
-            <div style={{
-              position: "absolute",
-              top: 50,
-              width: "100%",
-              background: "#fff",
-              borderRadius: 16,
-              boxShadow: "0 10px 40px rgba(0,0,0,0.12)",
-              zIndex: 1000,
-              maxHeight: 400,
-              overflow: "hidden",
-              border: "1px solid #f0f0f0"
-            }}>
+            <div className="search-dropdown-overlay">
               {loading ? (
-                <div style={{ padding: 24, textAlign: "center" }}><Spin /></div>
+                <div style={{ padding: 32, textAlign: "center" }}><Spin tip="Đang tìm kiếm..." /></div>
               ) : results.length === 0 ? (
-                <div style={{ padding: 20, textAlign: 'center' }}>
-                    <Text type="secondary">Không tìm thấy kết quả cho "{keyword}"</Text>
+                <div style={{ padding: 32, textAlign: 'center' }}>
+                  <Command size={32} color="#d9d9d9" style={{ marginBottom: 8 }} />
+                  <p style={{ color: '#8c8c8c', margin: 0 }}>Không tìm thấy kết quả nào</p>
                 </div>
               ) : (
                 <List
+                  header={<div style={{ padding: '8px 16px', fontSize: 11, color: '#bfbfbf', fontWeight: 600 }}>KẾT QUẢ TÌM KIẾM</div>}
                   dataSource={results}
                   renderItem={(item) => (
                     <List.Item
                       onClick={() => handleResultClick(item)}
-                      className="search-result-item"
-                      style={{ padding: '12px 20px', cursor: "pointer", transition: 'all 0.2s' }}
+                      className="search-item-hover"
+                      style={{ padding: '12px 16px', cursor: "pointer", border: 'none' }}
                     >
-                      <Space size={12}>
-                        <div style={{ 
-                            width: 32, height: 32, borderRadius: 8, 
-                            background: item.type === 'customer' ? '#e6f7ff' : '#fff0f6',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center'
-                        }}>
-                            <Command size={14} color={item.type === 'customer' ? '#1890ff' : '#eb2f96'} />
+                      <Space size={14} style={{ width: '100%' }}>
+                        <div className={`icon-wrapper ${item.type}`}>
+                          {item.type === 'customer' ? <User size={16} /> : <ReceiptText size={16} />}
                         </div>
-                        <div>
-                            <Text strong style={{ display: 'block' }}>
-                                {item.name || item.service_name || `Hóa đơn #${item.id}`}
-                            </Text>
-                            <Tag color={item.type === 'customer' ? 'blue' : 'magenta'} style={{ fontSize: 9, borderRadius: 4 }}>
-                                {item.type?.toUpperCase()}
-                            </Tag>
+                        <div style={{ flex: 1 }}>
+                          <Text strong style={{ display: 'block' }}>
+                            {item.name || item.service_name || `Hóa đơn #${item.id}`}
+                          </Text>
+                          <Text type="secondary" style={{ fontSize: 11 }}>
+                            {item.phone || item.code || "Thông tin hệ thống"}
+                          </Text>
                         </div>
+                        <Tag bordered={false} color={item.type === 'customer' ? 'processing' : 'magenta'}>
+                          {item.type}
+                        </Tag>
                       </Space>
                     </List.Item>
                   )}
@@ -205,44 +176,127 @@ const menu = {
           )}
         </div>
 
-        {/* RIGHT: USER ACTIONS */}
-        <Space size={24}>
-          <Badge count={3} offset={[-2, 8]} color="#eb2f96">
-            <Button 
-                type="text" 
-                icon={<Bell size={22} color="#595959" />} 
-                style={{ width: 40, height: 40, borderRadius: 10 }}
-            />
-          </Badge>
+        {/* RIGHT: ACTIONS */}
+        <div style={{ width: 280, display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+          <Space size={16}>
+            <Tooltip title="Thông báo">
+              <Badge count={3} dot offset={[-2, 6]} color="#eb2f96">
+                <Button 
+                  type="text" 
+                  icon={<Bell size={20} />} 
+                  className="action-btn-circle"
+                />
+              </Badge>
+            </Tooltip>
 
-          <Dropdown menu={menu} trigger={["click"]} placement="bottomRight">
-            <Space className="user-profile-trigger" style={{ cursor: "pointer", padding: '4px 8px', borderRadius: 12 }}>
-              <Avatar
-                size={40}
-                src={`https://api.dicebear.com/7.x/micah/svg?seed=${user?.full_name || "admin"}`}
-                style={{ border: '2px solid #eb2f96', boxShadow: '0 2px 8px rgba(235, 47, 150, 0.2)' }}
-              />
-              <div style={{ lineHeight: 1.2 }}>
-                <Text strong style={{ display: 'block', fontSize: 14 }}>{user?.full_name || "Quản trị viên"}</Text>
-                <Text type="secondary" style={{ fontSize: 11 }}>{user?.role || "Manager"}</Text>
+            <div className="vertical-divider" />
+
+            <Dropdown menu={{ items: menuItems }} trigger={["click"]} placement="bottomRight">
+              <div className="profile-pill">
+                <Avatar
+                  size={34}
+                  src={`https://api.dicebear.com/7.x/micah/svg?seed=${user?.full_name}`}
+                  style={{ backgroundColor: '#fff0f6', border: '1px solid #ffadd2' }}
+                />
+                {!user?.collapsed && (
+                  <div className="profile-text">
+                    <Text strong style={{ fontSize: 13, lineHeight: 1 }}>{user?.full_name}</Text>
+                    <ChevronDown size={12} color="#8c8c8c" />
+                  </div>
+                )}
               </div>
-              <ChevronDown size={14} color="#bfbfbf" />
-            </Space>
-          </Dropdown>
-        </Space>
+            </Dropdown>
+          </Space>
+        </div>
       </Header>
 
       <style>{`
-        .header-search-input:hover, .header-search-input:focus {
-            background: #fff !important;
-            border-color: #eb2f96 !important;
-            box-shadow: 0 0 0 2px rgba(235, 47, 150, 0.1) !important;
+        .modern-header-search {
+          height: 44px;
+          border-radius: 12px;
+          border: 1px solid transparent;
+          background: rgba(0, 0, 0, 0.04) !important;
+          transition: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
         }
-        .search-result-item:hover {
-            background: #fff0f6;
+        .modern-header-search:hover, .modern-header-search:focus {
+          background: #fff !important;
+          border-color: #eb2f96 !important;
+          box-shadow: 0 4px 12px rgba(235, 47, 150, 0.08) !important;
         }
-        .user-profile-trigger:hover {
-            background: #f5f5f5;
+        .search-kbd {
+          background: #fff;
+          border: 1px solid #d9d9d9;
+          border-radius: 4px;
+          padding: 2px 6px;
+          font-size: 10px;
+          color: #bfbfbf;
+          font-family: sans-serif;
+        }
+        .search-dropdown-overlay {
+          position: absolute;
+          top: 52px;
+          left: 0;
+          right: 0;
+          background: #fff;
+          border-radius: 14px;
+          box-shadow: 0 12px 30px rgba(0,0,0,0.1);
+          border: 1px solid #f0f0f0;
+          overflow: hidden;
+          animation: slideIn 0.2s ease-out;
+        }
+        @keyframes slideIn {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .search-item-hover:hover {
+          background: #fafafa;
+        }
+        .icon-wrapper {
+          width: 36px;
+          height: 36px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .icon-wrapper.customer { background: #e6f7ff; color: #1890ff; }
+        .icon-wrapper.invoice { background: #fff0f6; color: #eb2f96; }
+        
+        .action-btn-circle {
+          width: 40px;
+          height: 40px;
+          border-radius: 50% !important;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #595959;
+        }
+        .profile-pill {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 4px;
+          padding-right: 12px;
+          background: #fff;
+          border: 1px solid #f0f0f0;
+          border-radius: 30px;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+        .profile-pill:hover {
+          border-color: #eb2f96;
+          background: #fff0f6;
+        }
+        .profile-text {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .vertical-divider {
+          width: 1px;
+          height: 24px;
+          background: #f0f0f0;
+          margin: 0 8px;
         }
       `}</style>
 
@@ -256,3 +310,6 @@ const menu = {
     </>
   );
 }
+
+// Giả định thêm icon nếu chưa có
+const ReceiptText = (props) => <Command {...props} />;

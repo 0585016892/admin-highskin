@@ -77,7 +77,7 @@ export default function Profile() {
   };
 
   return (
-    <div style={{ padding: '0 0 40px 0', animation: 'fadeIn 0.6s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+    <div style={{ padding: '30px', animation: 'fadeIn 0.6s cubic-bezier(0.4, 0, 0.2, 1)' }}>
       
       <div style={{ marginBottom: 32 }}>
         <Title level={2} style={{ margin: 0, fontWeight: 800 }}>Thiết lập tài khoản</Title>

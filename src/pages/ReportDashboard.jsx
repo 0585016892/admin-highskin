@@ -177,7 +177,7 @@ export default function ReportDashboard() {
   ];
 
   return (
-    <div style={{ background: '#fdfdfd', minHeight: '100vh' }}>
+    <div style={{ background: '#fdfdfd', minHeight: '100vh' ,padding:'25px'}}>
       <div style={{ marginBottom: 24 }}>
         <Title level={2} style={{ color: '#262626', marginBottom: 8 }}>Báo cáo hệ thống</Title>
         <Text type="secondary">Dữ liệu phân tích chi tiết cho HighSkin Spa cập nhật đến {dayjs().format("DD/MM/YYYY")}</Text>

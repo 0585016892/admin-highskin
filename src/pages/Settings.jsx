@@ -50,7 +50,7 @@ const Settings = () => {
   };
 
   return (
-    <Spin spinning={loading}>
+    <Spin spinning={loading} >
       <Card
         title={
           <>
