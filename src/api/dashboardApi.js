@@ -13,6 +13,7 @@ const dashboardApi = {
    getDetail(type, id) {
     return axios.get(`/dashboard/detail/${type}/${id}`);
   },
+  
 };
 
 export default dashboardApi;
